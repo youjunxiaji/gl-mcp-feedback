@@ -21,7 +21,6 @@ from fastapi import WebSocket
 
 from ...debug import web_debug_log as debug_log
 from ...utils.error_handler import ErrorHandler, ErrorType, FeedbackTimeoutError
-from ...utils.resource_manager import get_resource_manager
 from ..constants import get_message_code
 
 
@@ -126,9 +125,6 @@ class WebFeedbackSession:
 
         # 确保临时目录存在
         TEMP_DIR.mkdir(parents=True, exist_ok=True)
-
-        # 获取资源管理器实例
-        self.resource_manager = get_resource_manager()
 
         # 启动自动清理定时器
         self._schedule_auto_cleanup()

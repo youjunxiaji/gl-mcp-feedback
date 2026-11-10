@@ -226,9 +226,7 @@ class WebUIManager:
 
             self.memory_monitor.add_cleanup_callback(session_cleanup_callback)
 
-            # 确保内存监控已启动（ResourceManager 可能已经启动了）
-            if not self.memory_monitor.is_monitoring:
-                self.memory_monitor.start_monitoring()
+            self.memory_monitor.start_monitoring()
 
             debug_log("Web UI 内存监控设置完成，已集成会话清理回调")
 
