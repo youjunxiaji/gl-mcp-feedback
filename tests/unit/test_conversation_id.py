@@ -106,9 +106,6 @@ class TestInteractiveFeedbackTool:
             return {"interactive_feedback": "好的", "images": [], "settings": {}}
 
         monkeypatch.setattr(server, "launch_web_feedback_ui", fake_launch)
-        monkeypatch.setattr(
-            server, "save_feedback_to_file", lambda data, file_path=None: ""
-        )
 
         async with Client(server.mcp) as client:
             await client.call_tool(

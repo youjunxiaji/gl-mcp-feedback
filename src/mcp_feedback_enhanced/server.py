@@ -2,23 +2,12 @@
 """
 gl-mcp-feedback 服务器主模块
 
-此模块提供 MCP (Model Context Protocol) 的增强反馈收集功能，
-支持智能环境检测，自动使用 Web UI 界面。
-
-主要功能：
-- MCP 工具实现
-- 界面选择（Web UI）
-- 环境检测 (SSH Remote, WSL, Local)
-- 图片处理与上传
-- 项目目录管理
-
-主要 MCP 工具：
-- interactive_feedback: 收集用户互动反馈
+通过 MCP (Model Context Protocol) 提供两个工具：
+- interactive_feedback: 打开 Web UI 收集用户的文字和图片反馈
 - get_system_info: 获取系统环境信息
 
 作者: Fábio Ferreira (原作者)
 增强: Minidoracat (Web UI, 图片支持, 环境检测)
-重构: 模块化设计
 """
 
 import base64
@@ -26,6 +15,7 @@ import io
 import json
 import os
 import sys
+import traceback
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
@@ -35,14 +25,9 @@ from fastmcp.utilities.types import Image as MCPImage
 from mcp.types import TextContent
 from pydantic import Field
 
-# 导入统一的调试功能
+from . import __version__
 from .debug import server_debug_log as debug_log
-
-# 导入错误处理框架
 from .utils.error_handler import ErrorHandler, ErrorType, FeedbackTimeoutError
-
-# 导入资源管理器
-from .utils.resource_manager import create_temp_file
 
 
 # ===== 编码初始化 =====
@@ -129,22 +114,6 @@ REMOTE_ENV_VARS = ["REMOTE_CONTAINERS", "CODESPACES"]
 # 等用户回复的时限（秒），默认值和上限相同，调用方给的更大也只等这么久。
 # Cursor 对每次 MCP 工具调用有 120 秒的空闲超时，等待期间靠心跳（进度通知）重新计时，总时限 60 分钟，这里远在其内
 MAX_FEEDBACK_TIMEOUT_SECONDS = 600
-
-
-# 初始化 MCP 服务器
-from . import __version__
-
-
-# 确保 log_level 设定为正确的大写格式
-fastmcp_settings = {}
-
-# 检查环境变量并设定正确的 log_level
-env_log_level = os.getenv("FASTMCP_LOG_LEVEL", "").upper()
-if env_log_level in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
-    fastmcp_settings["log_level"] = env_log_level
-else:
-    # 默认使用 INFO 等级
-    fastmcp_settings["log_level"] = "INFO"
 
 mcp: Any = FastMCP(SERVER_NAME)
 
@@ -234,78 +203,6 @@ def is_remote_environment() -> bool:
     return False
 
 
-def save_feedback_to_file(feedback_data: dict, file_path: str | None = None) -> str:
-    """
-    将反馈数据保存到 JSON 文件
-
-    Args:
-        feedback_data: 反馈数据字典
-        file_path: 保存路径，若为 None 则自动生成临时文件
-
-    Returns:
-        str: 保存的文件路径
-    """
-    if file_path is None:
-        # 使用资源管理器创建临时文件
-        file_path = create_temp_file(suffix=".json", prefix="feedback_")
-
-    # 确保目录存在
-    directory = os.path.dirname(file_path)
-    if directory and not os.path.exists(directory):
-        os.makedirs(directory, exist_ok=True)
-
-    # 复制数据以避免修改原始数据
-    json_data = feedback_data.copy()
-
-    # 处理图片数据：将 bytes 转换为 base64 字符串以便 JSON 序列化
-    if "images" in json_data and isinstance(json_data["images"], list):
-        processed_images = []
-        for img in json_data["images"]:
-            if isinstance(img, dict) and "data" in img:
-                processed_img = img.copy()
-                # 如果 data 是 bytes，转换为 base64 字符串
-                if isinstance(img["data"], bytes):
-                    processed_img["data"] = base64.b64encode(img["data"]).decode(
-                        "utf-8"
-                    )
-                    processed_img["data_type"] = "base64"
-                processed_images.append(processed_img)
-            else:
-                processed_images.append(img)
-        json_data["images"] = processed_images
-
-    # 保存数据
-    with open(file_path, "w", encoding="utf-8") as f:
-        json.dump(json_data, f, ensure_ascii=False, indent=2)
-
-    debug_log(f"反馈数据已保存至: {file_path}")
-    return file_path
-
-
-def create_feedback_text(feedback_data: dict) -> str:
-    """
-    创建格式化的反馈文本
-
-    Args:
-        feedback_data: 反馈数据字典
-
-    Returns:
-        str: 格式化后的反馈文本
-    """
-    text_parts = []
-
-    # 基本反馈内容
-    if feedback_data.get("interactive_feedback"):
-        text_parts.append(f"=== 用户反馈 ===\n{feedback_data['interactive_feedback']}")
-
-    # 图片直接通过 MCPImage 传递，不在文本中包含 base64（节省 token）
-    if feedback_data.get("images"):
-        images = feedback_data["images"]
-        debug_log(f"共 {len(images)} 张图片将通过 MCPImage 传递")
-
-    return "\n\n".join(text_parts) if text_parts else "用户未提供任何反馈内容。"
-
-
 def process_images(images_data: list[dict]) -> list[MCPImage]:
     """
     处理图片数据，转换为 MCP 图片对象
@@ -324,15 +221,10 @@ def process_images(images_data: list[dict]) -> list[MCPImage]:
                 debug_log(f"图片 {i} 没有数据，跳过")
                 continue
 
-            # 检查数据类型并相应处理
             if isinstance(img["data"], bytes):
                 image_bytes = img["data"]
-                debug_log(
-                    f"图片 {i} 使用原始 bytes 数据，大小: {len(image_bytes)} bytes"
-                )
             elif isinstance(img["data"], str):
                 image_bytes = base64.b64decode(img["data"])
-                debug_log(f"图片 {i} 从 base64 解码，大小: {len(image_bytes)} bytes")
             else:
                 debug_log(f"图片 {i} 数据类型不支持: {type(img['data'])}")
                 continue
@@ -350,11 +242,7 @@ def process_images(images_data: list[dict]) -> list[MCPImage]:
             else:
                 image_format = "png"
 
-            # 创建 MCPImage 对象
-            mcp_image = MCPImage(data=image_bytes, format=image_format)
-            mcp_images.append(mcp_image)
-
-            debug_log(f"图片 {i} ({file_name}) 处理成功，格式: {image_format}")
+            mcp_images.append(MCPImage(data=image_bytes, format=image_format))
 
         except Exception as e:
             error_id = ErrorHandler.log_error_with_context(
@@ -364,7 +252,6 @@ def process_images(images_data: list[dict]) -> list[MCPImage]:
             )
             debug_log(f"图片 {i} 处理失败 [错误ID: {error_id}]: {e}")
 
-    debug_log(f"共处理 {len(mcp_images)} 张图片")
     return mcp_images
 
 
@@ -432,19 +319,19 @@ _CHAT_PROMPT = """\
 
 @mcp.prompt(name="chat")
 def gl_mcp_feedback() -> str:
-    """通过 Web UI 与用户开始互动反馈对话。
-
-    使用此 prompt 快速启动反馈交流。
-    AI 会调用 interactive_feedback 工具打开 Web UI，
-    通过浏览器界面与用户进行互动。
-    """
+    """通过 Web UI 与用户开始互动反馈对话。"""
     return _CHAT_PROMPT
 
 
 # ===== MCP 工具定义 =====
 @mcp.tool()
 async def interactive_feedback(
-    project_directory: Annotated[str, Field(description="Project directory path.")] = ".",
+    project_directory: Annotated[
+        str,
+        Field(
+            description="Project directory path (absolute or relative). Defaults to cwd."
+        ),
+    ] = ".",
     summary: Annotated[
         str,
         Field(
@@ -486,17 +373,10 @@ async def interactive_feedback(
     user rules; this docstring covers how to use this tool.
 
     Strict prohibitions:
-        - While this tool is available, DO NOT invoke Cursor's built-in
-          ``AskQuestion``. Route every question through ``summary`` as a
-          numbered list.
-        - DO NOT end the turn with a plain-text reply when there is
-          substantive content for the user to read. Put it in ``summary``.
-        - When the user skips without feedback, re-call this tool to ask why; only stop on explicit termination (``结束`` / ``不用了`` / ``stop`` / ``done``).
-        - Allowed parameters: ``project_directory``, ``summary``,
-          ``timeout``, plus ``conversation_id``, which a Cursor hook fills
-          in: never set it yourself. Names like ``question`` / ``choices`` /
-          ``options`` belong to ``AskQuestion`` and will fail schema
-          validation here.
+        - While this tool is available, DO NOT invoke Cursor's built-in ``AskQuestion``. Route every question through the decision section of ``summary``.
+        - DO NOT end the turn with a plain-text reply when there is substantive content for the user to read. Put it in ``summary``.
+        - When the result is empty (the user skipped), re-call this tool to ask why; when it starts with ``[interactive_feedback TIMEOUT]`` (no reply in time), re-call it to keep waiting. Only stop on explicit termination (``结束`` / ``不用了`` / ``stop`` / ``done``).
+        - Use only the declared parameters: names like ``question`` / ``choices`` / ``options`` belong to ``AskQuestion`` and fail schema validation here. Never set ``conversation_id``, a Cursor hook fills it in.
 
     ``summary`` structure: exactly two ``##`` sections, in this order, with headings in the user's language (for Chinese: ``## 我的理解`` and ``## 等你决定``).
 
@@ -510,9 +390,7 @@ async def interactive_feedback(
 
     ``summary`` formatting rules:
         - Markdown, kept short and easy to escape in a JSON argument: lists over stacked paragraphs, plain text over decoration, code fences only for actual code or commands and never nested, no long runs of double quotes.
-        - NEVER pass an empty string or the placeholder phrase
-          ``我已完成了您请求的任务。`` — runtime validation rejects them
-          and you must re-call with a real summary.
+        - NEVER pass an empty string or the placeholder phrase ``我已完成了您请求的任务。`` — runtime validation rejects them and you must re-call with a real summary.
 
     Queued messages:
         While you work between two calls, the user can keep typing in the
@@ -529,20 +407,6 @@ async def interactive_feedback(
         Either way they are NOT an answer to the ``summary`` you just
         passed: treat them as new instructions in the given order, act on
         them, then call this tool again.
-
-    Args:
-        project_directory: Absolute or relative project path. Defaults to cwd.
-        summary: Required Markdown summary: ``## 我的理解`` then ``## 等你决定``. No empty string, no placeholder.
-        timeout: Seconds to wait for user feedback. Values above ``600`` are
-            capped, so always pass ``600``.
-        conversation_id: Filled in by a Cursor hook. Never set it yourself.
-
-    Returns:
-        ToolResult: TextContent with the user's text feedback plus
-            MCPImage objects for any uploaded images. An empty result
-            means the user skipped — re-call to ask why. A result starting
-            with ``[interactive_feedback TIMEOUT]`` means the user has not
-            replied within the wait limit — re-call to keep waiting.
     """
     # summary 运行时校验：阻止 AI 使用空串或占位套话偷懒
     # 规范化：去首尾空白 + 去末尾中英文标点，让“我已完成了您请求的任务”“…。”“… .”都能命中
@@ -570,12 +434,6 @@ async def interactive_feedback(
         debug_log(f"summary validation failed: {summary!r}")
         return ToolResult(content=[TextContent(type="text", text=guidance)])
 
-    is_remote = is_remote_environment()
-    is_wsl = is_wsl_environment()
-
-    debug_log(f"环境检测结果 - 远程: {is_remote}, WSL: {is_wsl}")
-    debug_log("使用界面: Web UI")
-
     if timeout > MAX_FEEDBACK_TIMEOUT_SECONDS:
         debug_log(
             f"timeout {timeout} 秒超过上限，按 {MAX_FEEDBACK_TIMEOUT_SECONDS} 秒等待"
@@ -583,13 +441,9 @@ async def interactive_feedback(
         timeout = MAX_FEEDBACK_TIMEOUT_SECONDS
 
     try:
-        # 确保项目目录存在
         if not os.path.exists(project_directory):
             project_directory = os.getcwd()
         project_directory = os.path.abspath(project_directory)
-
-        # 使用 Web 模式
-        debug_log("反馈模式: web")
 
         result = await launch_web_feedback_ui(
             project_directory,
@@ -599,35 +453,30 @@ async def interactive_feedback(
             on_heartbeat=build_heartbeat(ctx),
         )
 
-        # 处理取消情况
         if not result:
-            return ToolResult(content=[TextContent(type="text", text="用户取消了反馈。")])
+            return ToolResult(
+                content=[TextContent(type="text", text="用户取消了反馈。")]
+            )
 
-        # 保存详细结果
-        save_feedback_to_file(result)
-
-        # 创建反馈项目列表
         feedback_items = []
 
-        # 添加文字反馈（图片通过 MCPImage 单独传递，不包含在文本中）
+        # 图片通过 MCPImage 单独传递，不在文本里放 base64（节省 token）
         if result.get("interactive_feedback"):
-            feedback_text = create_feedback_text(result)
-            feedback_items.append(TextContent(type="text", text=feedback_text))
-            debug_log("文字反馈已添加")
+            feedback_items.append(
+                TextContent(
+                    type="text",
+                    text=f"=== 用户反馈 ===\n{result['interactive_feedback']}",
+                )
+            )
 
-        # 添加图片反馈
         if result.get("images"):
-            mcp_images = process_images(result["images"])
-            feedback_items.extend(mcp_images)
-            debug_log(f"已添加 {len(mcp_images)} 张图片")
+            feedback_items.extend(process_images(result["images"]))
 
-        # 确保至少有一个反馈项目
         if not feedback_items:
             feedback_items.append(
                 TextContent(type="text", text="用户未提供任何反馈内容。")
             )
 
-        debug_log(f"反馈收集完成，共 {len(feedback_items)} 个项目")
         return ToolResult(content=feedback_items)
 
     except FeedbackTimeoutError as e:
@@ -645,7 +494,6 @@ async def interactive_feedback(
             error_type=ErrorType.SYSTEM,
         )
 
-        # 生成用户友好的错误信息
         user_error_msg = ErrorHandler.format_user_error(e, include_technical=False)
         debug_log(f"反馈收集错误 [错误ID: {error_id}]: {e!s}")
 
@@ -739,32 +587,13 @@ def get_system_info() -> str:
 # ===== 主程序入口 =====
 def main():
     """主要入口点，用于包执行
-    收集用户的互动反馈，支持文字和图片
-    此工具使用 Web UI 界面收集用户反馈，支持智能环境检测。
 
-    用户可以：
-    1. 提供文字反馈
-    2. 上传图片作为反馈
-    3. 查看 AI 的工作摘要
-
-    调试模式：
-    - 设置环境变量 MCP_DEBUG=true 可启用详细调试输出
-    - 生产环境建议关闭调试模式以避免输出干扰
+    设置环境变量 MCP_DEBUG=true 可启用调试输出，生产环境建议关闭以避免干扰。
     """
-    debug_enabled = os.getenv("MCP_DEBUG", "").lower() in ("true", "1", "yes", "on")
-
-    if debug_enabled:
-        debug_log("🚀 启动互动式反馈收集 MCP 服务器")
-        debug_log(f"   服务器名称: {SERVER_NAME}")
-        debug_log(f"   版本: {__version__}")
-        debug_log(f"   平台: {sys.platform}")
-        debug_log(f"   编码初始化: {'成功' if _encoding_initialized else '失败'}")
-        debug_log(f"   远程环境: {is_remote_environment()}")
-        debug_log(f"   WSL 环境: {is_wsl_environment()}")
-        debug_log("   界面类型: Web UI")
-        debug_log("   等待来自 AI 助手的调用...")
-        debug_log("准备启动 MCP 服务器...")
-        debug_log("调用 mcp.run()...")
+    debug_log(
+        f"启动 {SERVER_NAME} v{__version__}，平台: {sys.platform}，"
+        f"编码初始化: {'成功' if _encoding_initialized else '失败'}"
+    )
 
     try:
         # 关闭 FastMCP 3.x 的启动横幅：横幅会同步请求 PyPI 检查新版本，
@@ -772,15 +601,11 @@ def main():
         # 且 stdio 传输下横幅只是 stderr 噪音。
         mcp.run(show_banner=False)
     except KeyboardInterrupt:
-        if debug_enabled:
-            debug_log("收到中断信号，正常退出")
+        debug_log("收到中断信号，正常退出")
         sys.exit(0)
     except Exception as e:
-        if debug_enabled:
-            debug_log(f"MCP 服务器启动失败: {e}")
-            import traceback
-
-            debug_log(f"详细错误: {traceback.format_exc()}")
+        debug_log(f"MCP 服务器启动失败: {e}")
+        debug_log(f"详细错误: {traceback.format_exc()}")
         sys.exit(1)
 
 
