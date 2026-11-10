@@ -226,11 +226,14 @@ def _seed_demo_rounds(manager: "WebUIManager", project_directory: str) -> None:
     demo_rounds = [
         _DemoRound(
             summary=(
+                "## 我的理解\n"
                 "我打算把工作区改成**聊天对话**的样式：\n\n"
                 "- AI 的消息靠左，你的回复靠右\n"
                 "- 每条消息最宽占屏幕的三分之二\n"
                 "- 输入框固定在窗口底部\n\n"
-                "这样可以吗？"
+                "## 等你决定\n"
+                "1. 按这个方案做（推荐）\n"
+                "2. 换一种样式"
             ),
             feedback="可以，就按这个方案来。",
             images=[],
@@ -239,6 +242,7 @@ def _seed_demo_rounds(manager: "WebUIManager", project_directory: str) -> None:
         ),
         _DemoRound(
             summary=(
+                "## 我的理解\n"
                 "第一版已经做好了，主要改动：\n\n"
                 "1. 工作区改成消息流 + 底部输入框\n"
                 "2. 历史对话保存在内存里，刷新页面不会丢\n\n"
@@ -247,7 +251,9 @@ def _seed_demo_rounds(manager: "WebUIManager", project_directory: str) -> None:
                 "const row = createMessageRow(message);\n"
                 "chatList.append(row);\n"
                 "```\n\n"
-                "请看看效果，有哪里需要调整？"
+                "## 等你决定\n"
+                "1. 效果满意，就这样定下来（推荐）\n"
+                "2. 有地方要调整，告诉我哪里"
             ),
             feedback="整体不错，气泡的圆角想再大一点。\n另外附了两张参考图，你对照看看。",
             images=[
@@ -298,9 +304,13 @@ def _simulate_ai_followups(
         time.sleep(work_seconds)
 
         summary = (
+            "## 我的理解\n"
             f"这是**模拟 AI 的第 {round_number} 次提问**。\n\n"
             "- 你在「AI 干活」期间排队的消息，会随这次调用一并送达\n"
-            "- 队列是空的话，这一轮就等你回复"
+            "- 队列是空的话，这一轮就等你回复\n\n"
+            "## 等你决定\n"
+            "1. 先发一条消息试试排队（推荐）\n"
+            "2. 直接回复这一轮"
         )
         new_session = room.create_session(project_directory, summary)
 

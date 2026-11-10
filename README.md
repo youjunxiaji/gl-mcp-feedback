@@ -7,6 +7,7 @@
 ## 功能
 
 - **微信式对话流**：AI 的摘要（Markdown 渲染，宽表格支持横向滚动，代码块带复制按钮）靠左，用户回复靠右，历史消息可回看。
+- **固定的摘要结构**：每条摘要都分两节，「我的理解」写 AI 的理解、做了什么和要点，「等你决定」编号列出需要你决定的事，推荐项排第一，回一个词就能定。结构要求写在 `interactive_feedback` 的工具说明里，AI 每次对话都会读到。
 - **文字与图片回复**：图片可选文件或 `Ctrl/⌘+V` 粘贴，`Ctrl/⌘+Enter` 发送。
 - **消息排队**：AI 干活期间用户也能继续发消息，最多排 3 条，排队中可以撤回或删除：撤回会把原文字和图片放回输入框，供重新编辑；删除会直接移除消息。装了 [Cursor 钩子](#cursor-钩子)，AI 调用完任意一次工具就能读到；没装，或 AI 先一步再次提问，则随下一次 `interactive_feedback` 一并带回，不会因为 AI 再次提问而丢失。
 - **多对话分开**：每个 Cursor 对话一个页面（`/c/<对话 ID>/`），回复和排队的消息不会串到别的对话；对话 ID 由 Cursor 钩子填入 `conversation_id`，没有钩子的调用共用一个页面。`/` 列出所有对话。
@@ -17,7 +18,7 @@
 
 | 名称 | 说明 |
 |------|------|
-| `interactive_feedback` | 打开 Web UI 收集反馈。参数：`project_directory`、`summary`（Markdown，必填）、`timeout`（秒，默认 600，也是上限，更大的值按 600 处理）、`conversation_id`（可选，由 Cursor 钩子填入，AI 不要填） |
+| `interactive_feedback` | 打开 Web UI 收集反馈。参数：`project_directory`、`summary`（Markdown，必填，分「我的理解」「等你决定」两节）、`timeout`（秒，默认 600，也是上限，更大的值按 600 处理）、`conversation_id`（可选，由 Cursor 钩子填入，AI 不要填） |
 | `get_system_info` | 返回平台、Python 版本、是否远程 / WSL 等环境信息 |
 | prompt `chat` | 无参数，激活互动模式。在 Cursor 中输入 `/user-gl-mcp-feedback/chat`（前缀随 MCP 配置里的服务器名而定） |
 
@@ -117,11 +118,9 @@ gl-mcp-feedback 交互规范：
 2. 用户提出新需求时，先调用 interactive_feedback 阐述理解和实现思路，等用户确认后再写代码。
 3. 工具调用被中断/取消时，立即调用 interactive_feedback 询问用户。
 4. 收到「用户没有回复」的提示、或 MCP 调用超时时，立即重新调用等待反馈（timeout 传 600）。
-5. summary 参数使用 Markdown 格式，按需使用标题、列表、文件路径等结构化信息。
-6. summary 用 Markdown 时尽量保持简洁：减少代码块嵌套、长串双引号、复杂转义，能用纯文本叙述就用纯文本，能用列表就不要堆段落。代码块仅在贴具体代码/命令时使用。
 ```
 
-第 1、2 条是核心：改代码前先确认、改代码后回收反馈。第 5、6 条与渲染有关：summary 会在 Web UI 里以 Markdown 展示，写得简洁可读性最好。
+第 1、2 条是核心：改代码前先确认、改代码后回收反馈。`summary` 怎么写（「我的理解」「等你决定」两节、排版要求）已经写在 `interactive_feedback` 的工具说明里，不用放进规则。
 
 ## 常见问题
 

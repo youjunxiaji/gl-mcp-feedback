@@ -135,7 +135,7 @@ Cursor 对每次 MCP 工具调用有 120 秒的空闲超时：120 秒内收不�
 - 前端渲染位置：顶栏的对话 ID 徽标（`updateConversationBadge()`，由 `renderChat()` 按最新一轮更新）、浏览器标签页标题的后缀（对话 ID 前 4 位）
 
 ### MCP 交互规则去哪儿了
-`interactive_feedback` 的使用约束（`summary` 怎么写、不用 `AskQuestion`、何时停止、收到排队消息怎么处理、参数怎么填）只写在 `src/mcp_feedback_enhanced/server.py` 里 `interactive_feedback` 函数自身的 docstring 和 Field description 上，这是工具说明，每个对话首次调用前都会读到，改规则只改这一处。`@mcp.prompt(name="chat")` 返回的 `_CHAT_PROMPT` 只是激活信号（立即调用 `interactive_feedback`），不重复这些约束。「何时调用」写在用户自己的 gl-mcp-feedback 规则里（README 的「推荐的 AI 规则」）。本文件不重复这些内容；`timeout` 的上限和用户没回复时的提示见「等待回复与心跳」。
+`interactive_feedback` 的使用约束（`summary` 怎么写、不用 `AskQuestion`、何时停止、收到排队消息怎么处理、参数怎么填）只写在 `src/mcp_feedback_enhanced/server.py` 里 `interactive_feedback` 函数自身的 docstring 和 Field description 上，这是工具说明，每个对话首次调用前都会读到，改规则只改这一处。例外是 `summary` 为空或占位套话时返回的拒绝提示（`[interactive_feedback REJECTED]`），它复述了 `summary` 的结构，改结构时两处一起改。`@mcp.prompt(name="chat")` 返回的 `_CHAT_PROMPT` 只是激活信号（立即调用 `interactive_feedback`），不重复这些约束。「何时调用」写在用户自己的 gl-mcp-feedback 规则里（README 的「推荐的 AI 规则」）。本文件不重复这些内容；`timeout` 的上限和用户没回复时的提示见「等待回复与心跳」。
 
 ### index.html 功能
 - 房间列表页（`/`）：每个对话一张卡片，显示标题（`Room.page_title()`）、项目目录、「等你回复」、「AI 处理中」或「已结束」（`stop` 钩子报告过回合结束，对话再动起来之前）、排队消息数、最近活动时间，点击进入 `/c/{room_id}/`；没有房间时显示「等待 MCP 服务调用」提示

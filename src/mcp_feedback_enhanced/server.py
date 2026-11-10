@@ -450,9 +450,11 @@ async def interactive_feedback(
         Field(
             description=(
                 "Markdown summary of the AI's current work / plan / question, "
-                "rendered in the Web UI. MUST be filled in with substantive "
-                "content; empty strings and placeholder phrases (e.g. "
-                "\"我已完成了您请求的任务。\") are rejected at runtime."
+                "rendered in the Web UI. "
+                "Structure: ``## 我的理解`` then ``## 等你决定`` (see the tool description). "
+                "MUST be filled in with substantive content; "
+                "empty strings and placeholder phrases "
+                '(e.g. "我已完成了您请求的任务。") are rejected at runtime.'
             )
         ),
     ] = "",
@@ -496,10 +498,18 @@ async def interactive_feedback(
           ``options`` belong to ``AskQuestion`` and will fail schema
           validation here.
 
-    ``summary`` writing rules:
-        - Markdown: headings (##), lists, tables, code fences, bold for
-          key decisions. Include modified file paths and explicit
-          questions when applicable.
+    ``summary`` structure: exactly two ``##`` sections, in this order, with headings in the user's language (for Chinese: ``## 我的理解`` and ``## 等你决定``).
+
+        1. ``## 我的理解`` (your understanding): open with the point in one or two sentences, i.e. what you understood, did or found.
+           Below it only the supporting points the user needs, as a short list: modified file paths (inline code, each with a one-line explanation), how to test, key trade-offs.
+        2. ``## 等你决定`` (waiting for the user's decision): what the user must decide, as a numbered list.
+           Put your recommended option first and mark it as recommended (``（推荐）`` in Chinese), so a one-word reply is enough.
+           Never leave it empty or fill it with courtesies like "let me know if you have questions"; when nothing is open, ask the user to approve the next step.
+
+        Exception: after an ``[interactive_feedback TIMEOUT]`` result, one or two sentences restating the open question are enough, without sections.
+
+    ``summary`` formatting rules:
+        - Markdown, kept short and easy to escape in a JSON argument: lists over stacked paragraphs, plain text over decoration, code fences only for actual code or commands and never nested, no long runs of double quotes.
         - NEVER pass an empty string or the placeholder phrase
           ``我已完成了您请求的任务。`` — runtime validation rejects them
           and you must re-call with a real summary.
@@ -522,7 +532,7 @@ async def interactive_feedback(
 
     Args:
         project_directory: Absolute or relative project path. Defaults to cwd.
-        summary: Required Markdown summary. No empty string, no placeholder.
+        summary: Required Markdown summary: ``## 我的理解`` then ``## 等你决定``. No empty string, no placeholder.
         timeout: Seconds to wait for user feedback. Values above ``600`` are
             capped, so always pass ``600``.
         conversation_id: Filled in by a Cursor hook. Never set it yourself.
@@ -546,13 +556,16 @@ async def interactive_feedback(
             "[interactive_feedback REJECTED]\n"
             "The `summary` you passed is empty or a placeholder phrase; "
             "it will NOT be shown to the user.\n"
-            "You MUST call this tool AGAIN with a real Markdown summary containing:\n"
-            "  1) Your current understanding / progress / proposed plan.\n"
-            "  2) File paths touched and key trade-offs.\n"
-            "  3) Explicit question(s) the user needs to answer.\n"
-            "Write the summary in the user's language (NOT English, unless "
-            "the user is writing in English). Do NOT reply to the user "
-            "with plain Cursor chat text in the meantime."
+            "You MUST call this tool AGAIN with a real Markdown summary "
+            "in exactly two `##` sections:\n"
+            "  1) `## 我的理解`: the point first (what you understood / did / found), "
+            "then the key supporting points (file paths touched, how to test, "
+            "trade-offs).\n"
+            "  2) `## 等你决定`: what the user must decide, as a numbered list "
+            "with your recommended option first.\n"
+            "Write the summary, headings included, in the user's language "
+            "(NOT English, unless the user is writing in English). "
+            "Do NOT reply to the user with plain Cursor chat text in the meantime."
         )
         debug_log(f"summary validation failed: {summary!r}")
         return ToolResult(content=[TextContent(type="text", text=guidance)])
