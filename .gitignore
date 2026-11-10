@@ -43,8 +43,8 @@ Desktop.ini
 # Others
 test_reports/
 
-# Temporary test files
-test_*.py
+# Temporary test scripts in the repo root (tests/ is tracked)
+/test_*.py
 
 # Backup files
 *.bak
